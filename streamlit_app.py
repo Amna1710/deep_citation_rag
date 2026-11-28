@@ -25,7 +25,10 @@ st.caption("Document ingestion, semantic retrieval, reranking, and source-ground
 # CONSTANTS
 # ============================================================
 
-DEFAULT_API_BASE_URL = "http://127.0.0.1:8000/api/v1"
+DEFAULT_API_BASE_URL = st.secrets.get(
+    "API_BASE",
+    "http://127.0.0.1:8000/api/v1"
+).rstrip("/")
 
 SUPPORTED_FILE_TYPES = [
     "pdf",
