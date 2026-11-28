@@ -246,6 +246,7 @@ def get_document_stats():
             documents_directory=str(directory),
             total_files=len(files),
             total_chunks=total_chunks,
+            collection_name=settings.COLLECTION_NAME,
         )
 
     except Exception as exc:

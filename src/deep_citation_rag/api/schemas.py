@@ -40,6 +40,7 @@ class DocumentStatsResponse(BaseModel):
     documents_directory: str
     total_files: int
     total_chunks: int
+    collection_name: str
 
 
 class DocumentDeleteResponse(BaseModel):
