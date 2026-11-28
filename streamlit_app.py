@@ -18,7 +18,10 @@ st.set_page_config(
 )
 
 st.title("📚 Deep Citation RAG")
-st.caption("Document ingestion, semantic retrieval, reranking, and source-grounded answers")
+st.caption(
+    "Document ingestion, semantic retrieval, reranking, "
+    "and source-grounded answers"
+)
 
 
 # ============================================================
@@ -347,23 +350,6 @@ def format_score(value):
 def render_citation_panel(citations):
     """
     Display complete source citation information.
-
-    Expected citation information:
-        citation_id
-        document_title
-        source
-        source_path
-        file_type
-        page_number
-        section
-        document_id
-        chunk_id
-        chunk_index
-        rerank_score
-        vector_distance
-        snippet
-        start_offset
-        end_offset
     """
 
     if not citations:
@@ -399,10 +385,6 @@ def render_citation_panel(citations):
 
         if not isinstance(metadata, dict):
             metadata = {}
-
-        # ----------------------------------------------------
-        # CITATION IDENTIFICATION
-        # ----------------------------------------------------
 
         citation_id = get_citation_value(
             citation,
@@ -441,8 +423,6 @@ def render_citation_panel(citations):
             "extension",
         )
 
-        # Use the filename from the source path if the
-        # API did not provide a separate document title.
         if not document_name and source_path:
             document_name = str(source_path).replace(
                 "\\",
@@ -451,10 +431,6 @@ def render_citation_panel(citations):
 
         if not document_name:
             document_name = source or "Unknown document"
-
-        # ----------------------------------------------------
-        # DOCUMENT LOCATION
-        # ----------------------------------------------------
 
         page_number = get_citation_value(
             citation,
@@ -488,10 +464,6 @@ def render_citation_panel(citations):
             "chunk_index",
         )
 
-        # ----------------------------------------------------
-        # RETRIEVAL SCORES
-        # ----------------------------------------------------
-
         rerank_score = get_citation_value(
             citation,
             metadata,
@@ -503,10 +475,6 @@ def render_citation_panel(citations):
             metadata,
             "vector_distance",
         )
-
-        # ----------------------------------------------------
-        # SUPPORTING TEXT
-        # ----------------------------------------------------
 
         snippet = get_citation_value(
             citation,
@@ -528,10 +496,6 @@ def render_citation_panel(citations):
             metadata,
             "end_offset",
         )
-
-        # ----------------------------------------------------
-        # DISPLAY CITATION CARD
-        # ----------------------------------------------------
 
         with st.container(border=True):
 
@@ -593,7 +557,6 @@ def render_citation_panel(citations):
                 st.markdown("**Chunk ID**")
                 st.write(chunk_id)
 
-            # Complete source path.
             st.markdown("**Complete Source Path**")
 
             if source_path:
@@ -608,7 +571,6 @@ def render_citation_panel(citations):
 
             st.divider()
 
-            # Retrieval scores.
             st.markdown("**Retrieval Scores**")
 
             score_col1, score_col2 = st.columns(2)
@@ -627,7 +589,6 @@ def render_citation_panel(citations):
 
             st.divider()
 
-            # Supporting snippet.
             st.markdown("**Supporting Snippet**")
 
             if snippet:
@@ -639,7 +600,6 @@ def render_citation_panel(citations):
                     "No supporting snippet was returned."
                 )
 
-            # Character offsets.
             if (
                 start_offset is not None
                 or end_offset is not None
@@ -658,19 +618,6 @@ def render_citation_panel(citations):
 # ============================================================
 
 def build_chat_filters() -> Optional[dict]:
-    """
-    Build Chroma-compatible metadata filters using
-    normal Streamlit input fields.
-
-    Supported filters:
-        file_type
-        source
-        source_path
-        page_number
-        section
-
-    Chroma metadata filters use exact matching.
-    """
 
     st.markdown("#### 🔎 Search Filters")
 
@@ -722,7 +669,6 @@ def build_chat_filters() -> Optional[dict]:
 
     filters = []
 
-    # File type.
     if selected_file_type != "All":
 
         file_type_mapping = {
@@ -739,25 +685,21 @@ def build_chat_filters() -> Optional[dict]:
             ]
         })
 
-    # Source.
     if source.strip():
         filters.append({
             "source": source.strip()
         })
 
-    # Source path.
     if source_path.strip():
         filters.append({
             "source_path": source_path.strip()
         })
 
-    # Page number.
     if page_number > 0:
         filters.append({
             "page_number": int(page_number)
         })
 
-    # Section.
     if section.strip():
         filters.append({
             "section": section.strip()
@@ -877,7 +819,6 @@ def chat_page():
                     "The chat request failed."
                 )
 
-    # Display latest response.
     result = st.session_state.last_response
 
     if result:
@@ -897,7 +838,6 @@ def chat_page():
 
             st.markdown(answer)
 
-            # Retrieval details.
             with st.expander("Retrieval Information"):
 
                 col1, col2 = st.columns(2)
@@ -922,7 +862,6 @@ def chat_page():
                         ),
                     )
 
-            # Citation panel.
             citations = (
                 response_data.get("citation_panel")
                 or response_data.get("citations")
@@ -931,7 +870,6 @@ def chat_page():
 
             render_citation_panel(citations)
 
-            # Optional complete API response.
             with st.expander(
                 "View Complete API JSON Response"
             ):
@@ -1093,83 +1031,79 @@ def knowledge_base_page():
 
             if isinstance(stats, dict):
 
-                # Display common statistics when present.
-                col1, col2, col3 = st.columns(3)
+                # ------------------------------------------------
+                # MAP API RESPONSE TO DISPLAY VALUES
+                # ------------------------------------------------
 
-                possible_document_counts = [
-                    "total_documents",
-                    "document_count",
-                    "documents",
-                ]
+                # These are the exact field names returned
+                # by DocumentStatsResponse in the backend.
+                document_count = stats.get(
+                    "total_files",
+                    0,
+                )
 
-                possible_chunk_counts = [
+                chunk_count = stats.get(
                     "total_chunks",
-                    "chunk_count",
-                    "chunks",
-                ]
-
-                possible_collection_names = [
-                    "collection_name",
-                    "collection",
-                ]
-
-                document_count = next(
-                    (
-                        stats[key]
-                        for key in possible_document_counts
-                        if key in stats
-                        and isinstance(stats[key], (int, float))
-                    ),
-                    None,
+                    0,
                 )
 
-                chunk_count = next(
-                    (
-                        stats[key]
-                        for key in possible_chunk_counts
-                        if key in stats
-                        and isinstance(stats[key], (int, float))
-                    ),
-                    None,
+                collection_name = (
+                    stats.get("collection_name")
+                    or stats.get("collection")
+                    or "N/A"
                 )
 
-                collection_name = next(
-                    (
-                        stats[key]
-                        for key in possible_collection_names
-                        if key in stats
-                    ),
-                    None,
+                documents_directory = stats.get(
+                    "documents_directory",
+                    "N/A",
                 )
+
+                # ------------------------------------------------
+                # DISPLAY STATISTICS
+                # ------------------------------------------------
+
+                col1, col2, col3 = st.columns(3)
 
                 with col1:
                     st.metric(
                         "Documents",
-                        document_count
-                        if document_count is not None
-                        else "N/A",
+                        document_count,
                     )
 
                 with col2:
                     st.metric(
                         "Chunks",
-                        chunk_count
-                        if chunk_count is not None
-                        else "N/A",
+                        chunk_count,
                     )
 
                 with col3:
                     st.metric(
                         "Collection",
-                        collection_name or "N/A",
+                        collection_name,
                     )
 
+                # ------------------------------------------------
+                # DOCUMENT DIRECTORY
+                # ------------------------------------------------
+
+                st.caption(
+                    f"Documents Directory: {documents_directory}"
+                )
+
+                # ------------------------------------------------
+                # COMPLETE API RESPONSE
+                # ------------------------------------------------
+
                 with st.expander(
-                    "Complete Knowledge Base Statistics"
+                    "Complete Knowledge Base Statistics",
+                    expanded=False,
                 ):
                     st.json(stats)
 
             else:
+                st.warning(
+                    "The statistics API returned an unexpected response format."
+                )
                 st.write(stats)
 
         else:
@@ -1189,6 +1123,13 @@ def knowledge_base_page():
                 "an internal server error. The API Explorer "
                 "can help inspect the complete error response."
             )
+
+    else:
+
+        st.info(
+            "Click 'Refresh Knowledge Base Statistics' "
+            "to load the latest statistics from the API."
+        )
 
 
 # ============================================================
@@ -1259,7 +1200,6 @@ def resolve_schema_reference(
     schema: dict,
     spec: dict,
 ) -> dict:
-    """Resolve a basic OpenAPI component schema reference."""
 
     reference = schema.get("$ref")
 
@@ -1285,7 +1225,6 @@ def get_schema_template(
     schema: dict,
     spec: dict,
 ):
-    """Generate a simple editable JSON template."""
 
     schema = resolve_schema_reference(
         schema,
@@ -1442,10 +1381,6 @@ def api_explorer_page():
         f"{operation.get('summary') or operation.get('description') or 'No description available.'}"
     )
 
-    # --------------------------------------------------------
-    # PATH PARAMETERS
-    # --------------------------------------------------------
-
     path_parameters = [
         parameter
         for parameter in selected_operation[
@@ -1477,10 +1412,6 @@ def api_explorer_page():
             f"{{{name}}}",
             str(value),
         )
-
-    # --------------------------------------------------------
-    # QUERY PARAMETERS
-    # --------------------------------------------------------
 
     query_parameters = [
         parameter
@@ -1540,10 +1471,6 @@ def api_explorer_page():
                     ),
                     key=f"api_query_{path}_{name}",
                 )
-
-    # --------------------------------------------------------
-    # REQUEST BODY
-    # --------------------------------------------------------
 
     content_type, body_schema = get_request_body_schema(
         operation,
@@ -1677,10 +1604,6 @@ def api_explorer_page():
                 "generic request editor."
             )
 
-    # --------------------------------------------------------
-    # CUSTOM HEADERS
-    # --------------------------------------------------------
-
     with st.expander("Custom Request Headers"):
 
         headers_text = st.text_area(
@@ -1703,10 +1626,6 @@ def api_explorer_page():
 
         st.error("Headers must be valid JSON.")
         custom_headers = {}
-
-    # --------------------------------------------------------
-    # EXECUTE REQUEST
-    # --------------------------------------------------------
 
     if st.button(
         "Send API Request",
@@ -1786,7 +1705,6 @@ def api_explorer_page():
 
             st.session_state.api_response = result
 
-    # Display the latest API response.
     if st.session_state.api_response:
 
         render_api_result(
