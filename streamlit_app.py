@@ -852,7 +852,7 @@ def chat_page():
 
                 result = api_request(
                     "POST",
-                    "/chat/answer",
+                    "/api/v1/chat/answer",
                     json_body=request_body,
                     timeout=300,
                 )
@@ -1004,7 +1004,7 @@ def upload_page():
 
                         result = api_request(
                             "POST",
-                            "/documents/upload",
+                            "/api/v1/documents/upload",
                             files=file_payload,
                             timeout=300,
                         )
@@ -1076,7 +1076,7 @@ def knowledge_base_page():
 
             result = api_request(
                 "GET",
-                "/documents/stats",
+                "/api/v1/documents/stats",
             )
 
         st.session_state.document_stats = result
