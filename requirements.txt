@@ -42,3 +42,4 @@ pymupdf
 python-docx
 fastapi
 uvicorn[standard]
+reportlab

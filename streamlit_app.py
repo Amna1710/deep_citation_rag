@@ -1,6 +1,9 @@
 
 import json
 import time
+from datetime import datetime
+from html import escape
+from io import BytesIO
 from typing import Any, Optional
 
 import requests
@@ -614,6 +617,309 @@ def render_citation_panel(citations):
 
 
 # ============================================================
+# CHAT HISTORY PDF EXPORT
+# ============================================================
+
+def _pdf_text(value) -> str:
+    """
+    Prepare text for ReportLab Paragraph.
+
+    ReportLab's built-in Helvetica font supports Western characters.
+    Characters outside the Windows-1252 range are replaced safely.
+    """
+    if value is None:
+        return ""
+
+    text = str(value)
+    text = text.encode("cp1252", errors="replace").decode("cp1252")
+    return escape(text).replace("\r\n", "\n").replace("\n", "<br/>")
+
+
+def generate_chat_history_pdf(messages: list) -> bytes:
+    """
+    Generate a PDF containing the conversation history and citations.
+
+    The PDF is generated in memory; no temporary file is created.
+    """
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.enums import TA_CENTER
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import (
+            getSampleStyleSheet,
+            ParagraphStyle,
+        )
+        from reportlab.lib.units import mm
+        from reportlab.platypus import (
+            HRFlowable,
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+        )
+    except ImportError as exc:
+        raise RuntimeError(
+            "PDF export requires ReportLab. Install it with: "
+            "python -m pip install reportlab"
+        ) from exc
+
+    buffer = BytesIO()
+
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        title="Deep Citation RAG - Chat History",
+        author="Deep Citation RAG",
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "ChatPDFTitle",
+        parent=styles["Title"],
+        alignment=TA_CENTER,
+        fontName="Helvetica-Bold",
+        fontSize=19,
+        leading=24,
+        textColor=colors.HexColor("#17365D"),
+        spaceAfter=6,
+    )
+
+    subtitle_style = ParagraphStyle(
+        "ChatPDFSubtitle",
+        parent=styles["Normal"],
+        alignment=TA_CENTER,
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor("#666666"),
+        spaceAfter=16,
+    )
+
+    question_style = ParagraphStyle(
+        "ChatPDFQuestion",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=11,
+        leading=15,
+        textColor=colors.HexColor("#17365D"),
+        spaceBefore=12,
+        spaceAfter=5,
+    )
+
+    answer_style = ParagraphStyle(
+        "ChatPDFAnswer",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=9.5,
+        leading=14,
+        spaceAfter=8,
+        wordWrap="CJK",
+    )
+
+    citation_heading_style = ParagraphStyle(
+        "ChatPDFCitationHeading",
+        parent=styles["Heading3"],
+        fontName="Helvetica-Bold",
+        fontSize=9.5,
+        leading=13,
+        textColor=colors.HexColor("#285A84"),
+        spaceBefore=6,
+        spaceAfter=3,
+    )
+
+    citation_style = ParagraphStyle(
+        "ChatPDFCitation",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=8.5,
+        leading=12,
+        leftIndent=8,
+        spaceAfter=6,
+        wordWrap="CJK",
+    )
+
+    small_style = ParagraphStyle(
+        "ChatPDFSmall",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=8,
+        leading=11,
+        textColor=colors.HexColor("#666666"),
+        spaceAfter=5,
+    )
+
+    story = [
+        Paragraph("Deep Citation RAG", title_style),
+        Paragraph("Chat Conversation History", subtitle_style),
+        Paragraph(
+            f"<b>Exported:</b> {_pdf_text(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))}",
+            small_style,
+        ),
+        Paragraph(
+            f"<b>Total exchanges:</b> {len(messages)}",
+            small_style,
+        ),
+        Spacer(1, 5 * mm),
+        HRFlowable(
+            width="100%",
+            thickness=0.8,
+            color=colors.HexColor("#B7C9D6"),
+        ),
+        Spacer(1, 3 * mm),
+    ]
+
+    for index, message in enumerate(messages, start=1):
+        if not isinstance(message, dict):
+            continue
+
+        question = message.get("question") or "Question not available"
+        answer = message.get("answer") or "Answer not available"
+        timestamp = message.get("timestamp") or "Timestamp not recorded"
+        citations = message.get("citations") or []
+
+        story.append(
+            Paragraph(
+                f"Question {index}: {_pdf_text(question)}",
+                question_style,
+            )
+        )
+        story.append(
+            Paragraph(
+                f"<b>Time:</b> {_pdf_text(timestamp)}",
+                small_style,
+            )
+        )
+        story.append(
+            Paragraph("<b>Answer</b>", citation_heading_style)
+        )
+        story.append(
+            Paragraph(_pdf_text(answer), answer_style)
+        )
+
+        if citations:
+            story.append(
+                Paragraph("Supporting Sources", citation_heading_style)
+            )
+
+            if isinstance(citations, dict):
+                citations = list(citations.values())
+
+            for citation_index, citation in enumerate(citations, start=1):
+                if not isinstance(citation, dict):
+                    continue
+
+                metadata = citation.get("metadata") or {}
+                if not isinstance(metadata, dict):
+                    metadata = {}
+
+                def citation_value(*keys):
+                    for key in keys:
+                        value = citation.get(key)
+                        if value is not None and value != "":
+                            return value
+                    for key in keys:
+                        value = metadata.get(key)
+                        if value is not None and value != "":
+                            return value
+                    return None
+
+                citation_id = citation_value("citation_id", "id") or str(citation_index)
+                title = citation_value(
+                    "document_title", "filename", "file_name", "source_title"
+                )
+                source = citation_value("source")
+                source_path = citation_value("source_path", "file_path", "path")
+                page = citation_value("page_number", "page")
+                section = citation_value("section", "heading")
+                file_type = citation_value("file_type", "extension")
+                snippet = citation_value("snippet", "quote", "content", "text")
+                start_offset = citation_value("start_offset")
+                end_offset = citation_value("end_offset")
+
+                if not title and source_path:
+                    title = str(source_path).replace("\\", "/").split("/")[-1]
+                if not title:
+                    title = source or "Unknown document"
+
+                citation_lines = [
+                    f"<b>[{_pdf_text(citation_id)}] {_pdf_text(title)}</b>"
+                ]
+
+                if source:
+                    citation_lines.append(
+                        f"<b>Source:</b> {_pdf_text(source)}"
+                    )
+                if source_path:
+                    citation_lines.append(
+                        f"<b>Path:</b> {_pdf_text(source_path)}"
+                    )
+                if file_type:
+                    citation_lines.append(
+                        f"<b>File type:</b> {_pdf_text(file_type)}"
+                    )
+                if page is not None:
+                    citation_lines.append(
+                        f"<b>Page:</b> {_pdf_text(page)}"
+                    )
+                if section:
+                    citation_lines.append(
+                        f"<b>Section:</b> {_pdf_text(section)}"
+                    )
+                if start_offset is not None or end_offset is not None:
+                    citation_lines.append(
+                        f"<b>Character offsets:</b> "
+                        f"{_pdf_text(start_offset if start_offset is not None else 'N/A')} - "
+                        f"{_pdf_text(end_offset if end_offset is not None else 'N/A')}"
+                    )
+                if snippet:
+                    citation_lines.append(
+                        f"<b>Supporting quote:</b> {_pdf_text(snippet)}"
+                    )
+
+                story.append(
+                    Paragraph("<br/>".join(citation_lines), citation_style)
+                )
+        else:
+            story.append(
+                Paragraph(
+                    "No citation details were saved for this exchange.",
+                    small_style,
+                )
+            )
+
+        story.append(Spacer(1, 3 * mm))
+        story.append(
+            HRFlowable(
+                width="100%",
+                thickness=0.5,
+                color=colors.HexColor("#D9E1E8"),
+            )
+        )
+
+    def add_page_number(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#777777"))
+        canvas.drawRightString(
+            A4[0] - 18 * mm,
+            10 * mm,
+            f"Page {doc.page}",
+        )
+        canvas.restoreState()
+
+    document.build(
+        story,
+        onFirstPage=add_page_number,
+        onLaterPages=add_page_number,
+    )
+
+    return buffer.getvalue()
+
+
+# ============================================================
 # CHAT FILTER BUILDER
 # ============================================================
 
@@ -811,6 +1117,17 @@ def chat_page():
                         "answer",
                         "No answer returned.",
                     ),
+                    "timestamp": datetime.now().strftime(
+                        "%Y-%m-%d %H:%M:%S"
+                    ),
+                    "citations": (
+                        response_data.get("citation_panel")
+                        or response_data.get("citations")
+                        or []
+                    ),
+                    "retrieval_count": response_data.get(
+                        "retrieval_count"
+                    ),
                 })
 
             else:
@@ -877,6 +1194,39 @@ def chat_page():
 
         else:
             render_api_result(result)
+
+    # --------------------------------------------------------
+    # DOWNLOAD CHAT HISTORY AS PDF
+    # --------------------------------------------------------
+
+    if st.session_state.messages:
+        st.divider()
+        st.subheader("📄 Download Chat History")
+
+        st.caption(
+            f"{len(st.session_state.messages)} conversation "
+            "exchange(s) are available for export."
+        )
+
+        try:
+            pdf_data = generate_chat_history_pdf(
+                st.session_state.messages
+            )
+
+            st.download_button(
+                label="Download Chat History as PDF",
+                data=pdf_data,
+                file_name=(
+                    "deep_citation_rag_chat_history_"
+                    f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+                ),
+                mime="application/pdf",
+                type="primary",
+                use_container_width=True,
+            )
+
+        except RuntimeError as exc:
+            st.warning(str(exc))
 
 
 # ============================================================
