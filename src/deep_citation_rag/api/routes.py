@@ -31,7 +31,6 @@ def get_ingestion_pipeline() -> DocumentIngestionPipeline:
     """
     Create and reuse the document ingestion pipeline.
     """
-
     return DocumentIngestionPipeline()
 
 
@@ -40,7 +39,6 @@ def get_rag_workflow() -> RAGWorkflow:
     """
     Create and reuse the LangGraph RAG workflow.
     """
-
     return RAGWorkflow()
 
 
@@ -54,9 +52,7 @@ def _get_safe_filename(
     """
     Remove directory components from an uploaded filename.
     """
-
     if not filename or not filename.strip():
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A filename is required.",
@@ -67,7 +63,6 @@ def _get_safe_filename(
     ).name
 
     if safe_name in {"", ".", ".."}:
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid filename.",
@@ -91,7 +86,6 @@ async def upload_document(
     """
     Upload and immediately ingest one supported document.
     """
-
     filename = _get_safe_filename(
         file.filename
     )
@@ -99,7 +93,6 @@ async def upload_document(
     extension = Path(filename).suffix.lower()
 
     if extension not in DocumentIngestionPipeline.SUPPORTED_EXTENSIONS:
-
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=(
@@ -110,7 +103,6 @@ async def upload_document(
 
     # Use the configured document directory.
     # Default: data/document/Rag Data
-
     documents_directory = Path(
         settings.DOCUMENTS_PATH
     ).resolve()
@@ -125,16 +117,13 @@ async def upload_document(
     ).resolve()
 
     # Ensure the destination stays inside the documents directory.
-
     if destination.parent != documents_directory:
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid upload destination.",
         )
 
     if destination.exists():
-
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -144,11 +133,9 @@ async def upload_document(
         )
 
     try:
-
         content = await file.read()
 
         if not content:
-
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="The uploaded file is empty.",
@@ -174,7 +161,6 @@ async def upload_document(
         raise
 
     except Exception as exc:
-
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Document ingestion failed: {str(exc)}",
@@ -196,9 +182,7 @@ def ingest_documents():
     """
     Ingest all supported files in the documents directory.
     """
-
     try:
-
         result = get_ingestion_pipeline().ingest_directory()
 
         return IngestionResponse(
@@ -206,7 +190,6 @@ def ingest_documents():
         )
 
     except Exception as exc:
-
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Directory ingestion failed: {str(exc)}",
@@ -225,9 +208,7 @@ def get_document_stats():
     """
     Return document and vector chunk counts.
     """
-
     try:
-
         directory = Path(
             settings.DOCUMENTS_PATH
         )
@@ -250,7 +231,6 @@ def get_document_stats():
         )
 
     except Exception as exc:
-
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Could not retrieve document statistics: {str(exc)}",
@@ -271,7 +251,6 @@ def delete_document(
     """
     Delete a document and all its stored chunks.
     """
-
     safe_name = _get_safe_filename(filename)
 
     documents_directory = Path(
@@ -283,36 +262,30 @@ def delete_document(
     ).resolve()
 
     if source_path.parent != documents_directory:
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid document path.",
         )
 
     if not source_path.exists():
-
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document file was not found.",
         )
 
     if not source_path.is_file():
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The requested path is not a file.",
         )
 
     try:
-
         # Delete vectors and remove the manifest record.
-
         get_ingestion_pipeline().delete_document(
             str(source_path)
         )
 
         # Delete the physical document.
-
         source_path.unlink()
 
         return DocumentDeleteResponse(
@@ -322,7 +295,6 @@ def delete_document(
         )
 
     except Exception as exc:
-
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Could not delete document: {str(exc)}",
@@ -341,11 +313,10 @@ def get_answer(
     request: ChatRequest,
 ):
     """
-    Run the LangGraph RAG workflow and return a cited answer.
+    Run the multi-query LangGraph RAG workflow
+    and return an evidence-assessed, cited answer.
     """
-
     try:
-
         result = get_rag_workflow().invoke(
             question=request.question,
             top_k=request.top_k,
@@ -353,23 +324,52 @@ def get_answer(
         )
 
         return ChatResponse(
+            # Original response fields.
             question=request.question,
-            answer=result["answer"],
-            insufficient_evidence=result["insufficient_evidence"],
-            retrieval_count=result["retrieval_count"],
-            citations=result["citations"],
-            citation_panel=result["citation_panel"],
+            answer=result.get("answer", ""),
+            insufficient_evidence=result.get(
+                "insufficient_evidence",
+                True,
+            ),
+            retrieval_count=result.get(
+                "retrieval_count",
+                0,
+            ),
+            citations=result.get(
+                "citations",
+                [],
+            ),
+            citation_panel=result.get(
+                "citation_panel",
+                [],
+            ),
+
+            # Multi-query retrieval information.
+            sub_queries=result.get(
+                "sub_queries",
+                [],
+            ),
+
+            # Evidence assessment.
+            evidence_assessment=result.get(
+                "evidence_assessment",
+                [],
+            ),
+
+            evidence_coverage_summary=result.get(
+                "evidence_coverage_summary",
+                {},
+            ),
+            comparison_score=result.get("comparison_score"),
         )
 
     except ValueError as exc:
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
 
     except Exception as exc:
-
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"RAG request failed: {str(exc)}",

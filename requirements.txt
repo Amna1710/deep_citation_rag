@@ -43,3 +43,5 @@ python-docx
 fastapi
 uvicorn[standard]
 reportlab
+gspread
+google-auth

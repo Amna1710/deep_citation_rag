@@ -9,6 +9,8 @@ from typing import Any, Optional
 import requests
 import streamlit as st
 
+from google_sheets_logger import append_chat_history
+
 
 # ============================================================
 # PAGE CONFIGURATION
@@ -617,6 +619,55 @@ def render_citation_panel(citations):
 
 
 # ============================================================
+# GOOGLE SHEETS CHAT HISTORY INTEGRATION
+# ============================================================
+
+def save_chat_to_google_sheets(
+    question: str,
+    response_data: dict,
+    timestamp: str,
+):
+    """
+    Save one successful chat exchange to Google Sheets.
+
+    The Google Sheets logger uses only the first citation
+    in the existing citation panel.
+
+    All citations remain unchanged in the application.
+    """
+
+    try:
+
+        answer = response_data.get(
+            "answer",
+            "",
+        )
+
+        saved, message = append_chat_history(
+            question=question,
+            answer=answer,
+            timestamp=timestamp,
+            response_data=response_data,
+        )
+
+        if saved:
+            st.success(
+                "Chat history successfully saved to Google Sheets."
+            )
+        else:
+            st.warning(
+                message
+            )
+
+    except Exception as exc:
+
+        # Google Sheets logging must never interrupt RAG chat.
+        st.warning(
+            f"Google Sheets logging could not be completed: {exc}"
+        )
+
+
+# ============================================================
 # CHAT HISTORY PDF EXPORT
 # ============================================================
 
@@ -1111,15 +1162,21 @@ def chat_page():
 
                 response_data = result.get("body") or {}
 
+                chat_timestamp = datetime.now().strftime(
+                    "%Y-%m-%d %H:%M:%S"
+                )
+
+                # ------------------------------------------------
+                # SAVE CHAT IN STREAMLIT SESSION HISTORY
+                # ------------------------------------------------
+
                 st.session_state.messages.append({
                     "question": question.strip(),
                     "answer": response_data.get(
                         "answer",
                         "No answer returned.",
                     ),
-                    "timestamp": datetime.now().strftime(
-                        "%Y-%m-%d %H:%M:%S"
-                    ),
+                    "timestamp": chat_timestamp,
                     "citations": (
                         response_data.get("citation_panel")
                         or response_data.get("citations")
@@ -1128,7 +1185,24 @@ def chat_page():
                     "retrieval_count": response_data.get(
                         "retrieval_count"
                     ),
+                    "comparison_score": response_data.get(
+                        "comparison_score"
+                    ),
+                    "sub_queries": response_data.get(
+                        "sub_queries",
+                        [],
+                    ),
                 })
+
+                # ------------------------------------------------
+                # APPEND CHAT TO GOOGLE SHEETS
+                # ------------------------------------------------
+
+                save_chat_to_google_sheets(
+                    question=question.strip(),
+                    response_data=response_data,
+                    timestamp=chat_timestamp,
+                )
 
             else:
 
@@ -1155,6 +1229,33 @@ def chat_page():
 
             st.markdown(answer)
 
+            # ------------------------------------------------
+            # ANSWER COMPARISON SCORE
+            # ------------------------------------------------
+
+            comparison_score = response_data.get(
+                "comparison_score"
+            )
+
+            if comparison_score is not None:
+
+                st.metric(
+                    "Answer / Source Comparison Score",
+                    f"{comparison_score}/10",
+                    help=(
+                        "Evaluates the generated answer against "
+                        "the original question and the highest-ranked "
+                        "source passage."
+                    ),
+                )
+
+            else:
+
+                st.caption(
+                    "Answer/source comparison score is unavailable "
+                    "for this response."
+                )
+
             with st.expander("Retrieval Information"):
 
                 col1, col2 = st.columns(2)
@@ -1178,6 +1279,23 @@ def chat_page():
                             )
                         ),
                     )
+
+                sub_queries = response_data.get(
+                    "sub_queries",
+                    [],
+                )
+
+                if sub_queries:
+
+                    st.markdown("**Decomposed Queries**")
+
+                    for query_index, sub_query in enumerate(
+                        sub_queries,
+                        start=1,
+                    ):
+                        st.write(
+                            f"{query_index}. {sub_query}"
+                        )
 
             citations = (
                 response_data.get("citation_panel")
@@ -1381,12 +1499,6 @@ def knowledge_base_page():
 
             if isinstance(stats, dict):
 
-                # ------------------------------------------------
-                # MAP API RESPONSE TO DISPLAY VALUES
-                # ------------------------------------------------
-
-                # These are the exact field names returned
-                # by DocumentStatsResponse in the backend.
                 document_count = stats.get(
                     "total_files",
                     0,
@@ -1408,10 +1520,6 @@ def knowledge_base_page():
                     "N/A",
                 )
 
-                # ------------------------------------------------
-                # DISPLAY STATISTICS
-                # ------------------------------------------------
-
                 col1, col2, col3 = st.columns(3)
 
                 with col1:
@@ -1432,17 +1540,9 @@ def knowledge_base_page():
                         collection_name,
                     )
 
-                # ------------------------------------------------
-                # DOCUMENT DIRECTORY
-                # ------------------------------------------------
-
                 st.caption(
                     f"Documents Directory: {documents_directory}"
                 )
-
-                # ------------------------------------------------
-                # COMPLETE API RESPONSE
-                # ------------------------------------------------
 
                 with st.expander(
                     "Complete Knowledge Base Statistics",
